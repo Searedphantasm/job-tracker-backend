@@ -193,6 +193,7 @@ export async function restoreBackupSnapshot(snapshot: BackupSnapshot): Promise<v
           applied_at,
           follow_up_at,
           first_reply_at,
+          archived_at,
           last_activity_at,
           last_status_change_at,
           extra,
@@ -212,9 +213,10 @@ export async function restoreBackupSnapshot(snapshot: BackupSnapshot): Promise<v
           $10,
           $11,
           $12,
-          $13::jsonb,
-          $14,
-          $15
+          $13,
+          $14::jsonb,
+          $15,
+          $16
         )
         `,
         [
@@ -228,6 +230,7 @@ export async function restoreBackupSnapshot(snapshot: BackupSnapshot): Promise<v
           application.applied_at,
           application.follow_up_at,
           application.first_reply_at,
+          application.archived_at ?? null,
           application.last_activity_at,
           application.last_status_change_at,
           JSON.stringify(application.extra ?? {}),
@@ -507,6 +510,7 @@ async function exportApplicationsCsv(): Promise<string> {
         a.applied_at AS "appliedAt",
         a.follow_up_at AS "followUpAt",
         a.first_reply_at AS "firstReplyAt",
+        a.archived_at AS "archivedAt",
         a.last_activity_at AS "lastActivityAt",
         a.last_status_change_at AS "lastStatusChangeAt",
         a.extra AS "extraJson",
@@ -564,6 +568,7 @@ async function exportApplicationsCsv(): Promise<string> {
       { key: "appliedAt", header: "appliedAt" },
       { key: "followUpAt", header: "followUpAt" },
       { key: "firstReplyAt", header: "firstReplyAt" },
+      { key: "archivedAt", header: "archivedAt" },
       { key: "lastActivityAt", header: "lastActivityAt" },
       { key: "lastStatusChangeAt", header: "lastStatusChangeAt" },
       { key: "companyName", header: "companyName" },
@@ -763,9 +768,10 @@ async function importApplicationsCsv(csvText: string): Promise<CsvImportResult> 
               applied_at = $8,
               follow_up_at = $9,
               first_reply_at = $10,
-              last_activity_at = $11,
-              last_status_change_at = $12,
-              extra = $13::jsonb,
+              archived_at = $11,
+              last_activity_at = $12,
+              last_status_change_at = $13,
+              extra = $14::jsonb,
               updated_at = NOW()
             WHERE id = $1
             `,
@@ -780,6 +786,7 @@ async function importApplicationsCsv(csvText: string): Promise<CsvImportResult> 
               appliedAt,
               followUpAt,
               firstReplyAt,
+              parseOptionalDate(row.archivedAt),
               lastActivityAt,
               lastStatusChangeAt,
               JSON.stringify(extraJson),
@@ -800,6 +807,7 @@ async function importApplicationsCsv(csvText: string): Promise<CsvImportResult> 
               applied_at,
               follow_up_at,
               first_reply_at,
+              archived_at,
               last_activity_at,
               last_status_change_at,
               extra,
@@ -819,7 +827,8 @@ async function importApplicationsCsv(csvText: string): Promise<CsvImportResult> 
               $10,
               $11,
               $12,
-              $13::jsonb,
+              $13,
+              $14::jsonb,
               NOW(),
               NOW()
             )
@@ -835,6 +844,7 @@ async function importApplicationsCsv(csvText: string): Promise<CsvImportResult> 
               appliedAt,
               followUpAt,
               firstReplyAt,
+              parseOptionalDate(row.archivedAt),
               lastActivityAt,
               lastStatusChangeAt,
               JSON.stringify(extraJson),

@@ -291,6 +291,7 @@ type RawApplication = {
   applied_at: string | Date;
   follow_up_at: string | Date | null;
   first_reply_at: string | Date | null;
+  archived_at: string | Date | null;
   extra: unknown;
 };
 
@@ -311,6 +312,7 @@ export async function getRawApplication(
       applied_at,
       follow_up_at,
       first_reply_at,
+      archived_at,
       extra
     FROM applications
     WHERE id = $1
@@ -332,6 +334,7 @@ export async function getApplicationById(client: PoolClient, applicationId: stri
       a.applied_at AS "appliedAt",
       a.follow_up_at AS "followUpAt",
       a.first_reply_at AS "firstReplyAt",
+      a.archived_at AS "archivedAt",
       a.last_activity_at AS "lastActivityAt",
       a.last_status_change_at AS "lastStatusChangeAt",
       a.extra,

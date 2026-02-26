@@ -9,6 +9,7 @@ export const listApplicationsQuerySchema = z.object({
   status: z.string().optional().default(""),
   companyId: z.string().uuid().optional(),
   channel: z.string().optional().default(""),
+  archived: z.enum(["active", "archived", "all"]).optional().default("active"),
   updatedWithinDays: z
     .string()
     .regex(/^\d+$/)

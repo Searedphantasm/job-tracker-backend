@@ -70,6 +70,7 @@ export async function runMigrations(): Promise<void> {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         follow_up_at TIMESTAMPTZ,
         first_reply_at TIMESTAMPTZ,
+        archived_at TIMESTAMPTZ,
         last_activity_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_status_change_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         extra JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -86,6 +87,11 @@ export async function runMigrations(): Promise<void> {
     await client.query(`
       ALTER TABLE applications
       ADD COLUMN IF NOT EXISTS first_reply_at TIMESTAMPTZ;
+    `);
+
+    await client.query(`
+      ALTER TABLE applications
+      ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
     `);
 
     await client.query(`
@@ -210,6 +216,13 @@ export async function runMigrations(): Promise<void> {
       `
       CREATE INDEX IF NOT EXISTS applications_first_reply_idx
       ON applications(first_reply_at);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS applications_archived_idx
+      ON applications(archived_at);
       `,
     );
 

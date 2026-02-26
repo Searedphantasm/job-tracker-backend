@@ -22,6 +22,7 @@ export function createMetricsRouter(): Router {
             2
           ) AS "responseRatePct"
         FROM applications
+        WHERE archived_at IS NULL
         GROUP BY 1
         ORDER BY total DESC, channel ASC
         `,
@@ -32,6 +33,7 @@ export function createMetricsRouter(): Router {
           AVG(EXTRACT(EPOCH FROM (first_reply_at - applied_at)) / 3600.0) AS "averageHours"
         FROM applications
         WHERE first_reply_at IS NOT NULL
+          AND archived_at IS NULL
         `,
       ),
       pool.query(
@@ -73,6 +75,7 @@ export function createMetricsRouter(): Router {
           ) AS "interviewRatePct"
         FROM resumes r
         INNER JOIN applications a ON a.resume_id = r.id
+        WHERE a.archived_at IS NULL
         GROUP BY r.id, r.name, r.version_label
         ORDER BY "interviewRatePct" DESC NULLS LAST, "totalApplications" DESC, r.name ASC
         `,

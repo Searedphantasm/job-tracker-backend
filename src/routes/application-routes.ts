@@ -76,6 +76,12 @@ export function createApplicationRouter(): Router {
       filters.push(`a.status = ANY($${values.length}::text[])`);
     }
 
+    if (query.archived === "active") {
+      filters.push("a.archived_at IS NULL");
+    } else if (query.archived === "archived") {
+      filters.push("a.archived_at IS NOT NULL");
+    }
+
     if (query.companyId) {
       values.push(query.companyId);
       filters.push(`a.company_id = $${values.length}`);
@@ -106,6 +112,7 @@ export function createApplicationRouter(): Router {
         a.applied_at AS "appliedAt",
         a.follow_up_at AS "followUpAt",
         a.first_reply_at AS "firstReplyAt",
+        a.archived_at AS "archivedAt",
         a.last_activity_at AS "lastActivityAt",
         a.last_status_change_at AS "lastStatusChangeAt",
         a.extra,
@@ -233,6 +240,7 @@ export function createApplicationRouter(): Router {
         a.applied_at AS "appliedAt",
         a.follow_up_at AS "followUpAt",
         a.first_reply_at AS "firstReplyAt",
+        a.archived_at AS "archivedAt",
         a.last_activity_at AS "lastActivityAt",
         a.last_status_change_at AS "lastStatusChangeAt",
         a.extra,
@@ -719,6 +727,62 @@ export function createApplicationRouter(): Router {
         type: "status_changed",
         body: `وضعیت از ${current.status} به ${nextStatus} تغییر کرد`,
         payload: { from: current.status, to: nextStatus },
+      });
+
+      return getApplicationById(client, current.id);
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: "NOT_FOUND" });
+      return;
+    }
+
+    res.json(updated);
+  });
+
+  router.patch("/:id/archive", async (req, res) => {
+    const paramsSchema = z.object({ id: z.string().uuid() });
+    const bodySchema = z.object({ archived: z.boolean() });
+
+    const parsedParams = paramsSchema.safeParse(req.params);
+    const parsedBody = bodySchema.safeParse(req.body);
+
+    if (!parsedParams.success || !parsedBody.success) {
+      res.status(400).json({ error: "INVALID_PAYLOAD" });
+      return;
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const current = await getRawApplication(client, parsedParams.data.id);
+
+      if (!current) {
+        return null;
+      }
+
+      const shouldArchive = parsedBody.data.archived;
+      const isCurrentlyArchived = Boolean(current.archived_at);
+
+      if (isCurrentlyArchived === shouldArchive) {
+        return getApplicationById(client, current.id);
+      }
+
+      await client.query(
+        `
+        UPDATE applications
+        SET
+          archived_at = $2,
+          last_activity_at = NOW(),
+          updated_at = NOW()
+        WHERE id = $1
+        `,
+        [current.id, shouldArchive ? new Date() : null],
+      );
+
+      await createActivity(client, {
+        applicationId: current.id,
+        type: "archive_toggled",
+        body: shouldArchive ? "درخواست آرشیو شد" : "درخواست از آرشیو خارج شد",
+        payload: { archived: shouldArchive },
       });
 
       return getApplicationById(client, current.id);
