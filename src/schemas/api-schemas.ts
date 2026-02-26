@@ -20,6 +20,19 @@ export const listApplicationsQuerySchema = z.object({
     .optional(),
 });
 
+export const listApplicationsPageQuerySchema = listApplicationsQuerySchema.extend({
+  page: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .default("1"),
+  limit: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .default("20"),
+});
+
 export const companyPayloadSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1).max(220).optional(),

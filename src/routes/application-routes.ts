@@ -5,6 +5,7 @@ import { pool } from "../db/pool.js";
 import { withTransaction } from "../db/transaction.js";
 import {
   applicationPayloadSchema,
+  listApplicationsPageQuerySchema,
   listApplicationsQuerySchema,
   patchApplicationPayloadSchema,
 } from "../schemas/api-schemas.js";
@@ -24,6 +25,79 @@ import {
   parseOptionalDate,
 } from "../utils/value-utils.js";
 
+type ListApplicationsFilters = z.infer<typeof listApplicationsQuerySchema>;
+
+function buildApplicationsWhereClause(query: ListApplicationsFilters): {
+  whereClause: string;
+  values: Array<string | number | string[]>;
+} {
+  const statuses = query.status
+    .split(",")
+    .map((status) => status.trim())
+    .filter(Boolean);
+
+  const filters: string[] = [];
+  const values: Array<string | number | string[]> = [];
+
+  if (query.q.trim()) {
+    values.push(`%${query.q.trim()}%`);
+    const idx = values.length;
+
+    filters.push(`
+      (
+        a.title ILIKE $${idx}
+        OR c.name ILIKE $${idx}
+        OR c.private_notes ILIKE $${idx}
+        OR COALESCE(jp.posting_text, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM application_notes n
+          WHERE n.application_id = a.id
+            AND n.content ILIKE $${idx}
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM application_tags at
+          INNER JOIN tags tg ON tg.id = at.tag_id
+          WHERE at.application_id = a.id
+            AND tg.name ILIKE $${idx}
+        )
+      )
+    `);
+  }
+
+  if (statuses.length > 0) {
+    values.push(statuses);
+    filters.push(`a.status = ANY($${values.length}::text[])`);
+  }
+
+  if (query.archived === "active") {
+    filters.push("a.archived_at IS NULL");
+  } else if (query.archived === "archived") {
+    filters.push("a.archived_at IS NOT NULL");
+  }
+
+  if (query.companyId) {
+    values.push(query.companyId);
+    filters.push(`a.company_id = $${values.length}`);
+  }
+
+  if (query.channel.trim()) {
+    values.push(query.channel.trim());
+    filters.push(`COALESCE(a.channel, '') = $${values.length}`);
+  }
+
+  if (query.updatedWithinDays) {
+    values.push(Number(query.updatedWithinDays));
+    filters.push(`a.last_activity_at >= NOW() - ($${values.length}::int * INTERVAL '1 day')`);
+  }
+
+  return {
+    whereClause: filters.length ? `WHERE ${filters.join(" AND ")}` : "",
+    values,
+  };
+}
+
 export function createApplicationRouter(): Router {
   const router = Router();
 
@@ -36,68 +110,7 @@ export function createApplicationRouter(): Router {
     }
 
     const query = parsed.data;
-    const statuses = query.status
-      .split(",")
-      .map((status) => status.trim())
-      .filter(Boolean);
-
-    const filters: string[] = [];
-    const values: Array<string | number | string[]> = [];
-
-    if (query.q.trim()) {
-      values.push(`%${query.q.trim()}%`);
-      const idx = values.length;
-
-      filters.push(`
-        (
-          a.title ILIKE $${idx}
-          OR c.name ILIKE $${idx}
-          OR c.private_notes ILIKE $${idx}
-          OR COALESCE(jp.posting_text, '') ILIKE $${idx}
-          OR EXISTS (
-            SELECT 1
-            FROM application_notes n
-            WHERE n.application_id = a.id
-              AND n.content ILIKE $${idx}
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM application_tags at
-            INNER JOIN tags tg ON tg.id = at.tag_id
-            WHERE at.application_id = a.id
-              AND tg.name ILIKE $${idx}
-          )
-        )
-      `);
-    }
-
-    if (statuses.length > 0) {
-      values.push(statuses);
-      filters.push(`a.status = ANY($${values.length}::text[])`);
-    }
-
-    if (query.archived === "active") {
-      filters.push("a.archived_at IS NULL");
-    } else if (query.archived === "archived") {
-      filters.push("a.archived_at IS NOT NULL");
-    }
-
-    if (query.companyId) {
-      values.push(query.companyId);
-      filters.push(`a.company_id = $${values.length}`);
-    }
-
-    if (query.channel.trim()) {
-      values.push(query.channel.trim());
-      filters.push(`COALESCE(a.channel, '') = $${values.length}`);
-    }
-
-    if (query.updatedWithinDays) {
-      values.push(Number(query.updatedWithinDays));
-      filters.push(`a.last_activity_at >= NOW() - ($${values.length}::int * INTERVAL '1 day')`);
-    }
-
-    const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const { whereClause, values } = buildApplicationsWhereClause(query);
     const limit = Math.min(Number(query.limit ?? "150"), 500);
 
     values.push(limit);
@@ -219,6 +232,94 @@ export function createApplicationRouter(): Router {
     );
 
     res.json(rows);
+  });
+
+  router.get("/list", async (req, res) => {
+    const parsed = listApplicationsPageQuerySchema.safeParse(req.query);
+
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_QUERY" });
+      return;
+    }
+
+    const query = parsed.data;
+    const page = Math.max(1, Number(query.page));
+    const limit = Math.max(10, Math.min(Number(query.limit), 30));
+    const offset = (page - 1) * limit;
+
+    const { whereClause, values: filterValues } = buildApplicationsWhereClause(query);
+    const values = [...filterValues];
+
+    values.push(limit);
+    const limitParam = values.length;
+    values.push(offset);
+    const offsetParam = values.length;
+
+    const [listResult, countResult] = await Promise.all([
+      pool.query(
+        `
+      SELECT
+        a.id,
+        a.title,
+        a.status,
+        a.channel,
+        a.applied_at AS "appliedAt",
+        a.archived_at AS "archivedAt",
+        a.last_activity_at AS "lastActivityAt",
+        c.name AS "companyName"
+      FROM applications a
+      INNER JOIN companies c ON c.id = a.company_id
+      LEFT JOIN job_postings jp ON jp.id = a.job_posting_id
+      ${whereClause}
+      ORDER BY a.last_activity_at DESC, a.applied_at DESC
+      LIMIT $${limitParam}
+      OFFSET $${offsetParam}
+      `,
+        values,
+      ),
+      pool.query(
+        `
+      SELECT COUNT(*)::int AS "totalCount"
+      FROM applications a
+      INNER JOIN companies c ON c.id = a.company_id
+      LEFT JOIN job_postings jp ON jp.id = a.job_posting_id
+      ${whereClause}
+      `,
+        filterValues,
+      ),
+    ]);
+
+    const rows = listResult.rows;
+    const total = Number(countResult.rows[0]?.totalCount ?? 0);
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+    const from = rows.length === 0 ? 0 : offset + 1;
+    const to = rows.length === 0 ? 0 : offset + rows.length;
+
+    res.json({
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        channel: row.channel,
+        appliedAt: row.appliedAt,
+        archivedAt: row.archivedAt,
+        lastActivityAt: row.lastActivityAt,
+        companyName: row.companyName,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        from,
+        to,
+      },
+      sort: {
+        primary: "lastActivityAt",
+        secondary: "appliedAt",
+        direction: "desc",
+      },
+    });
   });
 
   router.get("/:id", async (req, res) => {

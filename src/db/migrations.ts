@@ -228,6 +228,34 @@ export async function runMigrations(): Promise<void> {
 
     await client.query(
       `
+      CREATE INDEX IF NOT EXISTS applications_archived_activity_sort_idx
+      ON applications(archived_at, last_activity_at DESC, applied_at DESC);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS applications_status_archived_activity_idx
+      ON applications(status, archived_at, last_activity_at DESC);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS applications_company_archived_activity_idx
+      ON applications(company_id, archived_at, last_activity_at DESC);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS applications_channel_archived_activity_idx
+      ON applications(channel, archived_at, last_activity_at DESC);
+      `,
+    );
+
+    await client.query(
+      `
       CREATE INDEX IF NOT EXISTS application_notes_application_idx
       ON application_notes(application_id, created_at DESC);
       `,
