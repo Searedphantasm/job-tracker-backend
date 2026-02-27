@@ -45,8 +45,14 @@ export const resumePayloadSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1).max(220).optional(),
   versionLabel: z.string().max(120).optional(),
+  strategy: z.string().max(220).optional(),
+  targetRoles: z.array(z.string().min(1).max(100)).max(24).optional(),
+  tags: z.array(z.string().min(1).max(100)).max(32).optional(),
   notes: z.string().max(8000).optional(),
   storagePath: z.string().max(1000).optional(),
+  isDefault: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  confirmOverwrite: z.boolean().optional(),
   extra: z.record(z.string(), z.unknown()).optional(),
 });
 

@@ -134,27 +134,80 @@ export async function restoreBackupSnapshot(snapshot: BackupSnapshot): Promise<v
       );
     }
 
+    let assignedDefaultResume = false;
+
     for (const resume of snapshot.data.resumes) {
+      const archivedAt = resume.archived_at ?? null;
+      const isDefault = Boolean(resume.is_default) && !archivedAt && !assignedDefaultResume;
+
+      if (isDefault) {
+        assignedDefaultResume = true;
+      }
+
       await client.query(
         `
         INSERT INTO resumes (
           id,
           name,
           version_label,
+          strategy,
+          target_roles,
+          tags,
           notes,
           storage_path,
+          original_file_name,
+          stored_file_name,
+          file_mime_type,
+          file_extension,
+          file_size_bytes,
+          file_uploaded_at,
+          is_default,
+          archived_at,
           extra,
           created_at,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+        VALUES (
+          $1,
+          $2,
+          $3,
+          $4,
+          $5::text[],
+          $6::text[],
+          $7,
+          $8,
+          $9,
+          $10,
+          $11,
+          $12,
+          $13,
+          $14,
+          $15,
+          $16,
+          $17::jsonb,
+          $18,
+          $19
+        )
         `,
         [
           resume.id,
           resume.name,
           resume.version_label,
+          typeof resume.strategy === "string"
+            ? resume.strategy
+            : (typeof resume.version_label === "string" && resume.version_label.trim()) || "General",
+          normalizeTextArray(resume.target_roles),
+          normalizeTextArray(resume.tags),
           resume.notes,
           resume.storage_path,
+          resume.original_file_name,
+          resume.stored_file_name,
+          resume.file_mime_type,
+          resume.file_extension,
+          typeof resume.file_size_bytes === "number" ? resume.file_size_bytes : null,
+          resume.file_uploaded_at,
+          isDefault,
+          archivedAt,
           JSON.stringify(resume.extra ?? {}),
           resume.created_at,
           resume.updated_at,
@@ -1262,10 +1315,11 @@ async function upsertResumeForImport(
 
   const { rows } = await client.query(
     `
-    INSERT INTO resumes (name, version_label, notes, storage_path, extra, created_at, updated_at)
-    VALUES ($1, $2, $3, $4, '{}'::jsonb, NOW(), NOW())
+    INSERT INTO resumes (name, version_label, strategy, notes, storage_path, extra, created_at, updated_at)
+    VALUES ($1, $2, $3, $4, $5, '{}'::jsonb, NOW(), NOW())
     ON CONFLICT (name, version_label) DO UPDATE
       SET
+        strategy = CASE WHEN EXCLUDED.strategy <> '' THEN EXCLUDED.strategy ELSE resumes.strategy END,
         notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE resumes.notes END,
         storage_path = COALESCE(EXCLUDED.storage_path, resumes.storage_path),
         updated_at = NOW()
@@ -1274,6 +1328,7 @@ async function upsertResumeForImport(
     [
       values.name.trim(),
       values.versionLabel?.trim() ?? "",
+      values.versionLabel?.trim() || "General",
       values.notes?.trim() ?? "",
       normalizeOptionalString(values.storagePath),
     ],
@@ -1326,6 +1381,36 @@ function safeParseJson<T>(raw: string | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function normalizeTextArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+
+  for (const item of value) {
+    if (typeof item !== "string") {
+      continue;
+    }
+
+    const cleaned = item.trim().replace(/\s+/g, " ");
+    if (!cleaned) {
+      continue;
+    }
+
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    normalized.push(cleaned);
+  }
+
+  return normalized;
 }
 
 async function runScheduledBackup(): Promise<void> {

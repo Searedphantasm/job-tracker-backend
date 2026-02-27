@@ -8,6 +8,7 @@ export const env = {
   frontendOrigin: process.env.FRONTEND_ORIGIN ?? "http://localhost:3000",
   appAuthKey: process.env.APP_AUTH_KEY ?? "jobtracker-local",
   backupDir: process.env.BACKUP_DIR ?? "./backups",
+  resumeStorageDir: process.env.RESUME_STORAGE_DIR ?? "./resume-storage",
   autoBackupIntervalMinutes: Number(process.env.AUTO_BACKUP_INTERVAL_MINUTES ?? 30),
   autoBackupRetentionCount: Number(process.env.AUTO_BACKUP_RETENTION_COUNT ?? 96),
 };

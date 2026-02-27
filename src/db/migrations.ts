@@ -38,13 +38,102 @@ export async function runMigrations(): Promise<void> {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         name TEXT NOT NULL,
         version_label TEXT NOT NULL DEFAULT '',
+        strategy TEXT NOT NULL DEFAULT '',
+        target_roles TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+        tags TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
         notes TEXT NOT NULL DEFAULT '',
         storage_path TEXT,
+        original_file_name TEXT,
+        stored_file_name TEXT,
+        file_mime_type TEXT,
+        file_extension TEXT,
+        file_size_bytes INTEGER,
+        file_uploaded_at TIMESTAMPTZ,
+        is_default BOOLEAN NOT NULL DEFAULT FALSE,
+        archived_at TIMESTAMPTZ,
         extra JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        CONSTRAINT resumes_name_version_unique UNIQUE(name, version_label)
+        CONSTRAINT resumes_name_version_unique UNIQUE(name, version_label),
+        CONSTRAINT resumes_file_size_non_negative CHECK (file_size_bytes IS NULL OR file_size_bytes >= 0)
       );
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS strategy TEXT NOT NULL DEFAULT '';
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS target_roles TEXT[] NOT NULL DEFAULT ARRAY[]::text[];
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT ARRAY[]::text[];
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS original_file_name TEXT;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS stored_file_name TEXT;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS file_mime_type TEXT;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS file_extension TEXT;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS file_size_bytes INTEGER;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS file_uploaded_at TIMESTAMPTZ;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE;
+    `);
+
+    await client.query(`
+      ALTER TABLE resumes
+      ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+    `);
+
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint
+          WHERE conname = 'resumes_file_size_non_negative'
+        ) THEN
+          ALTER TABLE resumes
+          ADD CONSTRAINT resumes_file_size_non_negative
+          CHECK (file_size_bytes IS NULL OR file_size_bytes >= 0);
+        END IF;
+      END
+      $$;
+    `);
+
+    await client.query(`
+      UPDATE resumes
+      SET strategy = COALESCE(NULLIF(TRIM(version_label), ''), 'General')
+      WHERE TRIM(strategy) = '';
     `);
 
     await client.query(`
@@ -356,6 +445,49 @@ export async function runMigrations(): Promise<void> {
       `
       CREATE INDEX IF NOT EXISTS tags_name_trgm_idx
       ON tags USING gin (name gin_trgm_ops);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS resumes_updated_idx
+      ON resumes(updated_at DESC);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS resumes_archived_idx
+      ON resumes(archived_at);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS resumes_target_roles_gin_idx
+      ON resumes USING gin (target_roles);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS resumes_tags_gin_idx
+      ON resumes USING gin (tags);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE INDEX IF NOT EXISTS resumes_strategy_trgm_idx
+      ON resumes USING gin (strategy gin_trgm_ops);
+      `,
+    );
+
+    await client.query(
+      `
+      CREATE UNIQUE INDEX IF NOT EXISTS resumes_single_default_idx
+      ON resumes ((1))
+      WHERE is_default = TRUE;
       `,
     );
 

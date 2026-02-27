@@ -6,6 +6,7 @@ import type {
   ResumePayload,
   TagsPayload,
 } from "../schemas/api-schemas.js";
+import { normalizeResumeStrategy } from "./resume-storage-service.js";
 import { normalizeTagsPayload } from "../utils/tag-utils.js";
 import { normalizeOptionalString } from "../utils/value-utils.js";
 
@@ -84,14 +85,16 @@ export async function resolveResumeId(
       `
       UPDATE resumes
       SET
-        notes = COALESCE($2, notes),
-        storage_path = COALESCE($3, storage_path),
-        extra = COALESCE($4::jsonb, extra),
+        strategy = COALESCE($2, strategy),
+        notes = COALESCE($3, notes),
+        storage_path = COALESCE($4, storage_path),
+        extra = COALESCE($5::jsonb, extra),
         updated_at = NOW()
       WHERE id = $1
       `,
       [
         resume.id,
+        resume.strategy?.trim() || null,
         resume.notes,
         normalizeOptionalString(resume.storagePath),
         resume.extra ? JSON.stringify(resume.extra) : null,
@@ -110,15 +113,17 @@ export async function resolveResumeId(
     INSERT INTO resumes (
       name,
       version_label,
+      strategy,
       notes,
       storage_path,
       extra,
       created_at,
       updated_at
     )
-    VALUES ($1, $2, $3, $4, $5::jsonb, NOW(), NOW())
+    VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW(), NOW())
     ON CONFLICT (name, version_label) DO UPDATE
       SET
+        strategy = COALESCE(NULLIF(EXCLUDED.strategy, ''), resumes.strategy),
         notes = EXCLUDED.notes,
         storage_path = EXCLUDED.storage_path,
         extra = EXCLUDED.extra,
@@ -128,6 +133,7 @@ export async function resolveResumeId(
     [
       resume.name.trim(),
       resume.versionLabel?.trim() ?? "",
+      normalizeResumeStrategy(resume.strategy, resume.versionLabel),
       resume.notes?.trim() ?? "",
       normalizeOptionalString(resume.storagePath),
       JSON.stringify(resume.extra ?? {}),
